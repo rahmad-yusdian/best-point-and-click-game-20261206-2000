@@ -1,71 +1,79 @@
-// The screenshot scenes behind ?shot=start|play|end. Each one stages a real game state —
-// the same state a player reaches by playing — and returns the screen to draw over it, so
-// the frame is what the game really looks like at that moment. No browser automation needed.
-import { SCREEN_PLAY, SCREEN_TITLE, SCREEN_WON } from './render.js';
+// Screenshot staging for The Last Light of Wren Island: `?shot=start`,
+// `?shot=play` or `?shot=end` in the page URL sets the game up in a fixed,
+// deterministic state so the maker's screenshots show the game at its
+// best. `?seed=` is accepted and ignored for layout (all art is fixed),
+// kept only so the staging URL matches the shots.json convention.
 
-/**
- * Set `world` to the named scene (start, play or end; any other name is start) and return the
- * screen to draw over it and the best score to show.
- */
-export function stageShot(name, world) {
-  const state = world.state;
-  world.reset();
-  if (name !== 'play' && name !== 'end') {
-    // Title over the cottage, Nora by the fire, the cat watching.
-    state.screen = SCREEN_TITLE;
-    state.elapsed = 12;
-    state.player.x = 700;
-    state.player.targetX = 700;
-    world.say('Nora', 'One night to save the ship. Oil the lamp, wind the crank, light it before dawn.');
-    return { screen: SCREEN_TITLE, best: 0 };
-  }
-  if (name === 'play') {
-    // Mid-game in the lamp room: the puzzle chain is nearly done — oil in, crank wound —
-    // the inventory holds four objects, a dialogue line is showing, and the lamp is hovered.
-    state.flags.keyTaken = true;
-    state.flags.oilTaken = true;
-    state.flags.matLifted = true;
-    state.flags.drawerOpen = true;
-    state.flags.handleTaken = true;
-    state.flags.gateOpen = true;
-    state.flags.crankFitted = true;
-    state.flags.crankWound = true;
-    state.flags.lampOiled = true;
-    state.inventory = ['matches', 'note', 'oilcan', 'key', 'handle'];
-    state.scene = 'lamp';
-    state.screen = SCREEN_PLAY;
-    state.elapsed = 96;
-    state.timeLeft = 204;
-    state.score = 550;
-    state.player.x = 640;
-    state.player.targetX = 690;
-    state.player.facing = 1;
-    state.hover = { id: 'lamp', x: 560, y: 130, w: 260, h: 330, label: 'The Great Lamp' };
-    state.hoverMouseX = 690;
-    state.hoverMouseY = 300;
-    world.say('Nora', 'Oil in, crank wound. One match, and the light lives again.');
-    return { screen: SCREEN_PLAY, best: 550 };
-  }
-  // The win: lamp lit, beam sweeping the bay, ship turning away.
-  state.flags.keyTaken = true;
-  state.flags.oilTaken = true;
-  state.flags.matLifted = true;
-  state.flags.drawerOpen = true;
-  state.flags.handleTaken = true;
-  state.flags.gateOpen = true;
-  state.flags.crankFitted = true;
-  state.flags.crankWound = true;
-  state.flags.lampOiled = true;
-  state.flags.lampLit = true;
-  state.inventory = ['matches', 'note', 'oilcan', 'key', 'handle'];
+import { say } from './dialogue.js';
+
+function stageStart(state) {
+  state.scene = 'cottage';
+  state.inventory = ['letter', 'lantern'];
+  state.selected = null;
+  state.nora.x = 420;
+  state.nora.y = 560;
+  state.nora.facing = 1;
+  state.dawn = 0.12;
+  say(state, 'Nora', 'One night. One lamp. The supply ship comes at dawn, and the light is dark.');
+}
+
+function stageCliff(state) {
+  state.scene = 'cliff';
+  state.inventory = ['letter', 'lantern', 'fish', 'matches', 'key'];
+  state.selected = null;
+  state.flags = { tookFish: true, tookMatches: true, fedCat: true };
+  state.nora.x = 500;
+  state.nora.y = 560;
+  state.nora.facing = 1;
+  state.dawn = 0.38;
+  say(state, 'Nora', 'Cold air, salt wind. The lamp room waits at the top of the path.');
+}
+
+function stagePlay(state) {
   state.scene = 'lamp';
-  state.screen = SCREEN_WON;
-  state.elapsed = 210;
-  state.timeLeft = 132;
-  state.score = 1140;
-  state.player.x = 640;
-  state.player.targetX = 640;
-  state.player.facing = 1;
-  world.say('Nora', 'It catches! The great lamp blooms — light sweeps the bay!');
-  return { screen: SCREEN_WON, best: 1140 };
+  state.inventory = ['letter', 'lantern', 'matches', 'key', 'oil'];
+  state.selected = null;
+  state.flags = {
+    tookFish: true,
+    tookMatches: true,
+    fedCat: true,
+    doorUnlocked: true,
+    lampOiled: true,
+    crankTurns: 3,
+    crankWound: true,
+    metGull: true,
+  };
+  state.nora.x = 760;
+  state.nora.y = 560;
+  state.nora.facing = -1;
+  state.dawn = 0.62;
+  say(state, 'Nora', 'Oiled and wound. Now fire — the matches, quick, before dawn.');
+}
+
+function stageEnd(state) {
+  state.scene = 'win';
+  state.inventory = ['letter', 'lantern', 'matches'];
+  state.selected = null;
+  state.flags = {
+    tookFish: true,
+    tookMatches: true,
+    fedCat: true,
+    doorUnlocked: true,
+    lampOiled: true,
+    crankTurns: 3,
+    crankWound: true,
+    lampLit: true,
+    metGull: true,
+  };
+  state.dawn = 1;
+  say(state, 'Nora', 'The light catches the waves — the ship turns toward us. Wren Island is saved.');
+}
+
+export function applyShot(state) {
+  const params = new URLSearchParams(window.location.search);
+  const shot = params.get('shot');
+  if (shot === 'start') stageStart(state);
+  else if (shot === 'cliff') stageCliff(state);
+  else if (shot === 'play') stagePlay(state);
+  else if (shot === 'end') stageEnd(state);
 }

@@ -1,56 +1,69 @@
-// Tiny synthesised sounds: no audio files, just the Web Audio oscillator, so the game
-// stays a handful of static files and plays with no network request.
-export function createAudio() {
-  let context = null;
-  let muted = false;
+// Sound for The Last Light of Wren Island: tiny synthesized blips from the
+// Web Audio API. No audio files, no network. Everything is a short
+// oscillator sweep, created lazily on the first user gesture (browsers
+// refuse audio before interaction). Mute is a module-level flag the main
+// loop toggles with the M key.
 
-  function ensure() {
-    if (!context) {
-      try {
-        const AudioContext = window.AudioContext || window.webkitAudioContext;
-        context = new AudioContext();
-      } catch {
-        context = null;
-      }
-    }
-    if (context && context.state === 'suspended') context.resume().catch(() => {});
-    return context;
+let ctx = null;
+let muted = false;
+
+export function setMuted(value) {
+  muted = value;
+}
+
+export function isMuted() {
+  return muted;
+}
+
+function audio() {
+  if (ctx) return ctx;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    ctx = new AC();
+  } catch {
+    return null;
   }
+  return ctx;
+}
 
-  function tone(freq, at, dur, type, gain) {
-    const ctx = ensure();
-    if (!ctx || muted) return;
-    const osc = ctx.createOscillator();
-    const amp = ctx.createGain();
-    osc.type = type;
-    osc.frequency.value = freq;
-    amp.gain.setValueAtTime(0, ctx.currentTime + at);
-    amp.gain.linearRampToValueAtTime(gain, ctx.currentTime + at + 0.01);
-    amp.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + at + dur);
-    osc.connect(amp);
-    amp.connect(ctx.destination);
-    osc.start(ctx.currentTime + at);
-    osc.stop(ctx.currentTime + at + dur + 0.05);
+// name -> [startHz, endHz, seconds, kind]
+const SOUNDS = {
+  click: [660, 520, 0.07, 'triangle'],
+  take: [520, 880, 0.12, 'sine'],
+  walk: [220, 180, 0.15, 'sine'],
+  unlock: [330, 660, 0.18, 'triangle'],
+  locked: [180, 140, 0.12, 'square'],
+  feed: [880, 660, 0.2, 'sine'],
+  pour: [300, 240, 0.25, 'sine'],
+  crank: [160, 320, 0.16, 'sawtooth'],
+  light: [440, 1320, 0.35, 'sine'],
+  win: [523, 784, 0.6, 'triangle'],
+  lose: [392, 196, 0.6, 'sine'],
+};
+
+export function blip(name) {
+  if (muted) return;
+  const ac = audio();
+  if (!ac) return;
+  const spec = SOUNDS[name];
+  if (!spec) return;
+  const [from, to, seconds, kind] = spec;
+  try {
+    if (ac.state === 'suspended') void ac.resume();
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = kind;
+    osc.frequency.setValueAtTime(from, ac.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(to, 1), ac.currentTime + seconds);
+    gain.gain.setValueAtTime(0.0001, ac.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.12, ac.currentTime + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + seconds);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start();
+    osc.stop(ac.currentTime + seconds + 0.02);
+  } catch {
+    // Sound is garnish; a game that cannot beep still plays.
   }
-
-  return {
-    unlock() { ensure(); },
-    setMuted(value) { muted = value; },
-    isMuted() { return muted; },
-    play(name) {
-      if (muted) return;
-      ensure();
-      switch (name) {
-        case 'click': tone(660, 0, 0.06, 'sine', 0.08); break;
-        case 'step': tone(220, 0, 0.05, 'triangle', 0.05); break;
-        case 'pickup': tone(523, 0, 0.09, 'sine', 0.12); tone(784, 0.07, 0.12, 'sine', 0.12); break;
-        case 'use': tone(392, 0, 0.08, 'triangle', 0.12); tone(523, 0.08, 0.1, 'triangle', 0.12); tone(659, 0.16, 0.14, 'triangle', 0.12); break;
-        case 'talk': tone(440, 0, 0.07, 'sine', 0.07); tone(494, 0.08, 0.09, 'sine', 0.07); break;
-        case 'error': tone(160, 0, 0.15, 'sawtooth', 0.06); break;
-        case 'win': [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.12, 0.25, 'sine', 0.14)); break;
-        case 'lose': [392, 330, 262, 196].forEach((f, i) => tone(f, i * 0.16, 0.3, 'triangle', 0.1)); break;
-        default: break;
-      }
-    },
-  };
 }

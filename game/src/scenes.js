@@ -1,96 +1,97 @@
-// The game's data: its items, its three scenes, and every hotspot with the lines it says.
-// No rules live here — world.js decides what a click does; this file only describes the
-// world Nora walks through, so the story can be re-read without touching the logic.
+// Scene data for The Last Light of Wren Island: rooms, hotspots and items.
+// This file holds data only — no drawing and no game logic. Coordinates are
+// in the 1280x800 canvas space. The scene area is y 0..640; the dialogue
+// bar sits at y 648..724 and the inventory strip at y 732..792.
 
+export const CANVAS_W = 1280;
+export const CANVAS_H = 800;
+
+// Items the player can carry. `icon` names the little drawing render.js
+// paints for the item in the inventory strip.
 export const ITEMS = {
-  matches: { id: 'matches', name: 'Matches', blurb: 'A box of matches, nearly full.' },
-  note: { id: 'note', name: "Keeper's Note", blurb: "Bram's note: 'Oil the lamp. Wind the crank. Light it before dawn.'" },
-  oilcan: { id: 'oilcan', name: 'Oil Can', blurb: 'A tin oil can, still half full.' },
-  key: { id: 'key', name: 'Brass Key', blurb: 'A small brass key, shaped like a tiny anchor.' },
-  handle: { id: 'handle', name: 'Crank Handle', blurb: 'The missing crank handle, heavy and cold.' },
+  letter: { id: 'letter', name: "Harbormaster's letter", icon: 'letter' },
+  lantern: { id: 'lantern', name: 'Pocket lantern', icon: 'lantern' },
+  fish: { id: 'fish', name: 'Salt fish', icon: 'fish' },
+  matches: { id: 'matches', name: 'Box of matches', icon: 'matches' },
+  key: { id: 'key', name: 'Brass key', icon: 'key' },
+  oil: { id: 'oil', name: 'Can of lamp oil', icon: 'oil' },
 };
 
-/** The order items appear in the inventory strip. */
-export const ITEM_ORDER = ['matches', 'note', 'oilcan', 'key', 'handle'];
+export const STARTING_INVENTORY = ['letter', 'lantern'];
 
-/**
- * A hotspot: { id, x, y, w, h, label, look, walkX, hidden?(flags), take?(itemId) }.
- * walkX is where Nora stands to use it. `hidden` names the flag that must be set before the
- * hotspot exists (the key under the mat, the handle in the drawer).
- */
 export const SCENES = {
   cottage: {
-    name: "Keeper's Cottage",
-    floorY: 548,
-    spawnX: 640,
+    name: "The Keeper's Cottage",
+    mood: 'warm',
     hotspots: [
-      { id: 'fireplace', x: 60, y: 250, w: 200, h: 220, label: 'Fireplace', walkX: 200,
-        look: 'The fire is low. Nora banks it every night — but tonight the lamp matters more.' },
-      { id: 'shelf', x: 300, y: 210, w: 150, h: 110, label: 'Shelf', walkX: 375,
-        look: 'Jars, a compass, and a tin oil can, still half full.' },
-      { id: 'oilcan', x: 330, y: 230, w: 60, h: 60, label: 'Oil Can', walkX: 375, take: 'oilcan',
-        look: 'A tin oil can, still half full. The lamp will drink it gladly.' },
-      { id: 'doormat', x: 560, y: 500, w: 140, h: 44, label: 'Doormat', walkX: 630,
-        look: 'A worn mat by the door. Something hard pokes up underneath it…' },
-      { id: 'key', x: 600, y: 492, w: 52, h: 40, label: 'Brass Key', walkX: 630, take: 'key', hidden: 'matLifted',
-        look: 'A small brass key, shaped like a tiny anchor.' },
-      { id: 'drawer', x: 820, y: 330, w: 150, h: 130, label: 'Locked Drawer', walkX: 895,
-        look: 'The old sea-chest drawer. Locked tight.' },
-      { id: 'handle', x: 850, y: 360, w: 70, h: 50, label: 'Crank Handle', walkX: 895, take: 'handle', hidden: 'drawerOpen',
-        look: 'The missing crank handle! Heavy, cold — and exactly what the lamp room needs.' },
-      { id: 'cat', x: 990, y: 420, w: 130, h: 90, label: 'Marmalade', walkX: 1055, npc: true,
-        look: 'Marmalade, the clockwork cat. Her brass tail ticks softly as she watches Nora.' },
-      { id: 'door', x: 1150, y: 260, w: 100, h: 260, label: 'Cliff Path', walkX: 1200, exit: 'cliff',
-        look: 'The door to the cliff path. Cold sea air slips under it.' },
+      {
+        id: 'pantry', x: 90, y: 180, w: 150, h: 220, label: 'Pantry',
+        look: 'Salt fish, hardtack, and a jar of pickled gull eggs. Bramble would sell his soul for the fish.',
+      },
+      {
+        id: 'cupboard', x: 1040, y: 150, w: 160, h: 200, label: 'Cupboard',
+        look: 'Cups, a chipped teapot, and a box of matches, dry as bone. Matches — for the lamp, later.',
+      },
+      {
+        id: 'bramble', x: 560, y: 470, w: 190, h: 110, label: 'Bramble, the clockwork cat',
+        look: 'Bramble, my clockwork cat, asleep on the brass key. He only moves for fish. He always has.',
+      },
+      {
+        id: 'door', x: 880, y: 220, w: 130, h: 320, label: 'Door to the cliff path',
+        look: 'The cliff path, and the lamp room beyond it. The ship comes at dawn — I should hurry.',
+      },
+      {
+        id: 'window', x: 300, y: 120, w: 200, h: 150, label: 'Window',
+        look: 'Out on the black water, the supply ship waits for a light that is not lit yet.',
+      },
     ],
   },
   cliff: {
-    name: 'Cliff Path',
-    floorY: 556,
-    spawnX: 120,
+    name: 'The Cliff Path',
+    mood: 'dusk',
     hotspots: [
-      { id: 'pathback', x: 10, y: 300, w: 90, h: 230, label: 'Cottage', walkX: 60, exit: 'cottage',
-        look: 'The path back down to the warm cottage.' },
-      { id: 'rowboat', x: 150, y: 430, w: 220, h: 110, label: 'Old Rowboat', walkX: 260,
-        look: 'A rowboat beached years ago. Its paint is gone, but its shape remembers the sea.' },
-      { id: 'tidepool', x: 420, y: 480, w: 180, h: 60, label: 'Tide Pool', walkX: 510,
-        look: 'Starfish and moonlight in the pool. Pretty — but the lamp will not light itself.' },
-      { id: 'gull', x: 640, y: 180, w: 120, h: 110, label: 'Gull', walkX: 700, npc: true,
-        look: 'A gull on the rock, eyeing Nora. "Not tonight, friend. The ship comes first."' },
-      { id: 'gate', x: 830, y: 280, w: 140, h: 250, label: 'Rusted Gate', walkX: 900,
-        look: 'The gate to the lamp room, rusted shut. Its padlock wants a brass key.' },
-      { id: 'lampdoor', x: 1020, y: 240, w: 150, h: 290, label: 'Lamp Room', walkX: 1095, exit: 'lamp', needs: 'gateOpen',
-        look: 'The lighthouse door. Behind it, the stairs wind up to the lamp.' },
+      {
+        id: 'crate', x: 180, y: 430, w: 190, h: 140, label: 'Supply crate',
+        look: 'A supply crate, its lid half nailed down. Something sloshes inside — oil, I hope.',
+      },
+      {
+        id: 'lampdoor', x: 980, y: 180, w: 150, h: 360, label: 'Lamp room door',
+        look: 'The lamp room door, locked. The old keeper keeps the brass key in the cottage — or the cat does.',
+      },
+      {
+        id: 'gull', x: 620, y: 130, w: 140, h: 90, label: 'A grey gull',
+        look: 'A grey gull, watching me like a tax collector. It knows something is wrong tonight.',
+      },
+      {
+        id: 'signpost', x: 60, y: 300, w: 110, h: 180, label: 'Weathered signpost',
+        look: '"WREN LIGHT — 40 STEPS". Somebody scratched underneath: "mind the edge".',
+      },
+      {
+        id: 'sea', x: 700, y: 60, w: 180, h: 110, label: 'The dark sea',
+        look: 'The ship’s riding lights blink out there, patient as a held breath.',
+      },
     ],
   },
   lamp: {
-    name: 'Lamp Room',
-    floorY: 548,
-    spawnX: 200,
+    name: 'The Lamp Room',
+    mood: 'lamp',
     hotspots: [
-      { id: 'stairs', x: 10, y: 300, w: 90, h: 230, label: 'Stairs Down', walkX: 60, exit: 'cliff',
-        look: 'The spiral stairs wind down to the cliff path.' },
-      { id: 'logbook', x: 170, y: 400, w: 130, h: 90, label: 'Logbook', walkX: 235,
-        look: "Last entry, in Keeper Bram's hand: 'Storm coming. Keep the light.'" },
-      { id: 'crank', x: 380, y: 380, w: 130, h: 150, label: 'Crank', walkX: 445,
-        look: 'The winding crank. Without its handle it turns on nothing.' },
-      { id: 'lamp', x: 560, y: 130, w: 260, h: 330, label: 'The Great Lamp', walkX: 690,
-        look: 'The great lamp, dark and cold. The whole island is waiting on it.' },
-      { id: 'lens', x: 850, y: 170, w: 200, h: 260, label: 'Fresnel Lens', walkX: 950,
-        look: 'The great lens, salt-hazed. Once lit, it will throw the light for miles.' },
-      { id: 'window', x: 1090, y: 150, w: 150, h: 220, label: 'Window', walkX: 1165,
-        look: 'Through the glass: the supply ship, small against the dark, steering for the rocks.' },
+      {
+        id: 'lamp', x: 540, y: 120, w: 220, h: 300, label: 'The great lamp',
+        look: 'The great lamp: a brass giant with a dry wick. It needs oil, then a wound crank, then fire.',
+      },
+      {
+        id: 'crank', x: 880, y: 420, w: 150, h: 130, label: 'The winding crank',
+        look: 'The winding crank. Three good turns should spin the prisms up to speed.',
+      },
+      {
+        id: 'logbook', x: 150, y: 480, w: 180, h: 110, label: "The keeper's logbook",
+        look: '"If the light ever fails, do not wait for morning. A ship that cannot see the rock will find it."',
+      },
+      {
+        id: 'lampwindow', x: 150, y: 120, w: 220, h: 170, label: 'Lamp room window',
+        look: 'From up here the whole island is a dark shape under a darker sky. Dawn is coming.',
+      },
     ],
   },
 };
-
-/** What the cat says. She remembers what Nora has done. */
-export function catLine(flags) {
-  if (flags.handleTaken) return ['Marmalade', '“Wind it well,” she ticks. “The ship is close. I can hear her engines.”'];
-  if (flags.keyTaken) return ['Marmalade', '“Told you,” Marmalade purrs, gears whirring. “The drawer keeps what the lamp needs.”'];
-  if (flags.catHinted) return ['Marmalade', '“The mat,” she says again, patient as tide. “Things hide under mats.”'];
-  return ['Marmalade', 'Marmalade the clockwork cat stretches. “The mat,” she ticks. “Things hide under mats.”'];
-}
-
-/** The objective line shown at the top of the screen. */
-export const OBJECTIVE = 'Relight the great lamp before dawn — the supply ship is steering for the rocks.';

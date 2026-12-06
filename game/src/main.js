@@ -1,213 +1,131 @@
-// Boot and the one loop: input is read every frame, the world advances in fixed 1/60 s steps
-// (several in a slow frame, none in a fast one), and the renderer paints what is there. The game
-// moves between five screens: title, play, paused, won and lost.
-//
-// ?seed=N fixes the randomness. ?shot=start|play|end (with &seed=N) stages that scene instead
-// of running the loop, paints it twice and sets window.__shotReady for a screenshot.
-import { BEST_KEY, STEP } from './config.js';
-import { createRandom } from './random.js';
-import { createWorld, EVENT_LOSE, EVENT_WIN } from './world.js';
-import { ACTION_CONFIRM, ACTION_MUTE, ACTION_PAUSE, createInput } from './input.js';
-import { createAudio } from './audio.js';
-import { createRenderer, SCREEN_LOST, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WON } from './render.js';
-import { ITEM_ORDER } from './scenes.js';
-import { stageShot } from './shots.js';
+// Boot and game loop for The Last Light of Wren Island. Owns the game
+// state, the animation frame loop, the dawn timer, and the walk-then-use
+// flow: a click sends Nora walking to a hotspot, and the puzzle logic fires
+// when she arrives.
 
-/** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped, not replayed. */
-const MAX_FRAME = 0.25;
+import { STARTING_INVENTORY } from './scenes.js';
+import { draw } from './render.js';
+import { attachInput, stepWalk } from './input.js';
+import { interact } from './puzzles.js';
+import { sayLines, tickDialogue, introLines, loseLines } from './dialogue.js';
+import { applyShot } from './shots.js';
+import { setMuted, isMuted, blip } from './audio.js';
 
-const params = new URLSearchParams(window.location.search);
-const shot = params.get('shot');
-const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
+const DAWN_MS = 8 * 60 * 1000; // Eight minutes of night before dawn breaks.
+const SCENE_ENTRY_X = { cottage: 420, cliff: 200, lamp: 640 };
 
-const canvas = document.getElementById('game');
-const status = document.getElementById('status');
-const world = createWorld(createRandom(seed));
-const renderer = createRenderer(canvas);
-const audio = createAudio();
-
-/** Convert a client-pixel pointer position to logical 1280x720 coordinates. */
-function toLogical(clientX, clientY) {
-  const rect = canvas.getBoundingClientRect();
+function freshState() {
   return {
-    x: (clientX - rect.left) * (1280 / rect.width),
-    y: (clientY - rect.top) * (720 / rect.height),
+    scene: 'title',
+    inventory: [...STARTING_INVENTORY],
+    selected: null,
+    flags: {},
+    dialogue: null,
+    dialogueQueue: [],
+    dawn: 0,
+    dawnMs: 0,
+    crankTurns: 0,
+    hover: null,
+    mouse: { x: 0, y: 0 },
+    nora: { x: 640, y: 560, tx: 640, ty: 560, walking: false, facing: 1, bob: 0 },
+    pending: null,
+    paused: false,
+    muted: false,
+    now: 0,
+    _prevScene: 'title',
   };
 }
 
-function readBest() {
-  try {
-    return Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0;
-  } catch {
-    return 0;
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const state = freshState();
+
+// A `?shot=` URL stages a fixed scene for screenshots; otherwise the
+// title screen waits for a click.
+applyShot(state);
+state._prevScene = state.scene;
+
+function startGame() {
+  const kept = freshState();
+  Object.assign(state, kept);
+  state.scene = 'cottage';
+  state._prevScene = 'cottage';
+  blip('walk');
+  sayLines(state, introLines());
+}
+
+function onOverlayClick() {
+  if (state.scene === 'title') {
+    startGame();
+    return;
+  }
+  if (state.scene === 'win' || state.scene === 'lose') {
+    startGame();
   }
 }
 
-function saveBest(value) {
-  try {
-    window.localStorage.setItem(BEST_KEY, String(value));
-  } catch {
-    // Storage can be off (private windows): the best score then lasts this visit only.
+attachInput(canvas, state, (clickedState, hotspotId, usedItem) => {
+  // input.js calls this only for title / win / lose clicks.
+  void clickedState;
+  void hotspotId;
+  void usedItem;
+  onOverlayClick();
+});
+
+window.addEventListener('keydown', (event) => {
+  if (event.key === 'm' || event.key === 'M') {
+    state.muted = !state.muted;
+    setMuted(state.muted);
   }
-}
+});
+setMuted(isMuted());
 
-function runShot(name) {
-  const scene = stageShot(name, world);
-  let painted = 0;
-  function paint() {
-    renderer.draw(world.state, scene.screen, scene.best);
-    painted += 1;
-    if (painted < 2) requestAnimationFrame(paint);
-    else window.__shotReady = true;
-  }
-  requestAnimationFrame(paint);
-}
+let last = performance.now();
 
-function runGame() {
-  const input = createInput(canvas, toLogical);
-  let screen = SCREEN_TITLE;
-  let best = readBest();
-  let accumulator = 0;
-  let last = performance.now();
+function frame(now) {
+  const dt = Math.min(now - last, 100);
+  last = now;
+  state.now = now;
 
-  // Screen readers (and anyone watching the page's text) hear the screen changes.
-  function announce(message) {
-    status.textContent = message;
-  }
-
-  function startGame() {
-    world.reset();
-    world.state.screen = SCREEN_PLAY;
-    screen = SCREEN_PLAY;
-    accumulator = 0;
-    audio.unlock();
-    announce('Playing. Relight the great lamp before dawn.');
-  }
-
-  function endGame(won) {
-    screen = won ? SCREEN_WON : SCREEN_LOST;
-    if (world.state.score > best) {
-      best = world.state.score;
-      saveBest(best);
+  if (!state.paused) {
+    tickDialogue(state, dt);
+    if (stepWalk(state, dt) && state.pending) {
+      const pending = state.pending;
+      state.pending = null;
+      interact(state, pending.hotspotId, pending.usedItem);
     }
-    announce(won
-      ? `The light lives again! Score ${world.state.score}. Best ${best}.`
-      : `Dawn breaks over dark rocks. Score ${world.state.score}. Best ${best}.`);
-  }
-
-  function handleActions() {
-    const actions = input.takeActions();
-    if (actions & ACTION_MUTE) {
-      audio.setMuted(!audio.isMuted());
-      world.state.muted = audio.isMuted();
-    }
-    if (actions & ACTION_CONFIRM) {
-      if (screen === SCREEN_TITLE) startGame();
-      else if (screen === SCREEN_WON || screen === SCREEN_LOST) startGame();
-      else if (screen === SCREEN_PAUSED) {
-        screen = SCREEN_PLAY;
-        world.state.screen = SCREEN_PLAY;
-        announce('Playing.');
+    // A scene change (through play, not staging) puts Nora at that
+    // scene's door.
+    if (state.scene !== state._prevScene) {
+      state._prevScene = state.scene;
+      const entryX = SCENE_ENTRY_X[state.scene];
+      if (entryX !== undefined) {
+        state.nora.x = entryX;
+        state.nora.y = 560;
+        state.nora.tx = entryX;
+        state.nora.ty = 560;
+        state.nora.walking = false;
+        state.nora.facing = 1;
       }
     }
-    if (actions & ACTION_PAUSE) {
-      if (screen === SCREEN_PLAY) {
-        screen = SCREEN_PAUSED;
-        world.state.screen = SCREEN_PAUSED;
-        announce('Paused.');
-      } else if (screen === SCREEN_PAUSED) {
-        screen = SCREEN_PLAY;
-        world.state.screen = SCREEN_PLAY;
-        announce('Playing.');
+    // The dawn timer runs while Nora works; at dawn the ship turns back.
+    if (
+      (state.scene === 'cottage' || state.scene === 'cliff' || state.scene === 'lamp') &&
+      !state.flags.lampLit
+    ) {
+      state.dawnMs += dt;
+      state.dawn = Math.min(1, state.dawnMs / DAWN_MS);
+      if (state.dawn >= 1) {
+        state.scene = 'lose';
+        state._prevScene = 'lose';
+        blip('lose');
+        sayLines(state, loseLines());
       }
     }
   }
 
-  function handleClicks() {
-    for (const click of input.takeClicks()) {
-      if (click.kind === 'key') {
-        const ordered = world.state.inventory.slice().sort((a, b) => ITEM_ORDER.indexOf(a) - ITEM_ORDER.indexOf(b));
-        const id = ordered[click.digit - 1];
-        if (id && screen === SCREEN_PLAY) {
-          world.state.selected = world.state.selected === id ? null : id;
-          audio.play('click');
-        }
-        continue;
-      }
-      if (screen === SCREEN_TITLE || screen === SCREEN_WON || screen === SCREEN_LOST) {
-        startGame();
-        continue;
-      }
-      if (screen === SCREEN_PAUSED) {
-        screen = SCREEN_PLAY;
-        world.state.screen = SCREEN_PLAY;
-        continue;
-      }
-      if (screen === SCREEN_PLAY) {
-        audio.unlock();
-        world.clickAt(click.x, click.y);
-      }
-    }
-  }
-
-  function updateHover() {
-    const hover = input.hover;
-    const state = world.state;
-    state.hoverMouseX = hover.x;
-    state.hoverMouseY = hover.y;
-    if (!hover.inside || screen !== SCREEN_PLAY || hover.y >= 580) {
-      state.hover = null;
-    } else {
-      state.hover = world.hotspotAt(hover.x, hover.y);
-    }
-    canvas.style.cursor = state.hover ? 'pointer' : 'default';
-  }
-
-  function step() {
-    const events = world.step(STEP);
-    if (events & EVENT_WIN) endGame(true);
-    else if (events & EVENT_LOSE) endGame(false);
-    if (world.state.lastSound) {
-      audio.play(world.state.lastSound);
-      world.state.lastSound = null;
-    }
-  }
-
-  function frame(now) {
-    requestAnimationFrame(frame);
-    accumulator += Math.min((now - last) / 1000, MAX_FRAME);
-    last = now;
-    handleActions();
-    handleClicks();
-    updateHover();
-    if (screen === SCREEN_PLAY) {
-      while (accumulator >= STEP && screen === SCREEN_PLAY) {
-        step();
-        accumulator -= STEP;
-      }
-    } else {
-      accumulator = 0;
-      if (screen === SCREEN_TITLE) world.state.elapsed += STEP;
-    }
-    renderer.draw(world.state, screen, best);
-  }
-
-  // Leaving the tab pauses a running game rather than letting the dawn timer run unseen.
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && screen === SCREEN_PLAY) {
-      screen = SCREEN_PAUSED;
-      world.state.screen = SCREEN_PAUSED;
-      announce('Paused.');
-    }
-  });
-
-  announce('The Last Light of Wren Island. Press Space or click to start.');
+  draw(state, ctx, now);
   requestAnimationFrame(frame);
 }
 
-if (shot) runShot(shot);
-else runGame();
-
-// Debug hook: lets a test driver (or a curious player) read the live game state.
-window.__wren = world;
+requestAnimationFrame(frame);
